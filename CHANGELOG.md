@@ -3,6 +3,11 @@
 All notable changes to this project will be documented in this file.
 
 
+## [0.2.2] - 2026-12-03
+
+Require Go dependency audits before releasing, scan weekly for newly reported vulnerabilities, and prevent parallel Bun setup steps from competing for the executable cache.
+
+
 ## [0.2.1] - 2026-11-22
 
 Reject empty or malformed job observations in the pipeline status gate.
