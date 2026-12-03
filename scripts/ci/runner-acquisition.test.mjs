@@ -172,7 +172,11 @@ describe("pipeline status gate", () => {
 
   test("passes a pull request when every need succeeded or was skipped", () => {
     const result = run(
-      { lint: { result: "success", outputs: {} }, "auto-release": { result: "skipped" } },
+      {
+        lint: { result: "success", outputs: {} },
+        "auto-release": { result: "skipped" },
+        "dependency-audit": { result: "success" },
+      },
       [],
       undefined,
       pullRequest
@@ -216,19 +220,24 @@ describe("pipeline status gate", () => {
     });
   }
 
+  test("explains a skipped dependency audit on a pull request", () => {
+    const check = run({ "dependency-audit": { result: "skipped" } }, [], undefined, pullRequest);
+    assert.equal(check.code, 1);
+    assert.match(check.output, /dependency-audit \(skipped\)/);
+  });
+
   for (const mode of ["instant", "changeset"]) {
     test(`requires successful checks and publication on ${mode} dispatch`, () => {
       const releaseJob = `${mode}-release`;
       const otherReleaseJob = mode === "instant" ? "changeset-release" : "instant-release";
-      const needs = Object.fromEntries(
-        ["lint", "test", "build", releaseJob].map((job) => [job, { result: "success" }])
-      );
+      const required = ["lint", "test", "build", "dependency-audit", releaseJob];
+      const needs = Object.fromEntries(required.map((job) => [job, { result: "success" }]));
       for (const job of ["detect-changes", "changeset-check", "auto-release", otherReleaseJob])
         needs[job] = { result: "skipped" };
 
       const dispatch = { event: "workflow_dispatch", releaseMode: mode };
       assert.equal(run(needs, [], undefined, dispatch).code, 0);
-      for (const job of ["lint", "test", "build", releaseJob]) {
+      for (const job of required) {
         for (const status of ["skipped", "failure", "cancelled", "missing"]) {
           const updated = { ...needs, [job]: { result: status } };
           if (status === "missing") delete updated[job];
@@ -251,7 +260,7 @@ describe("pipeline status gate", () => {
 
   test("requires the auto-release job on pushes, while the changeset check can skip", () => {
     const needs = Object.fromEntries(
-      ["detect-changes", "lint", "test", "build", "auto-release"]
+      ["detect-changes", "lint", "test", "build", "dependency-audit", "auto-release"]
         .map((job) => [job, { result: "success" }])
     );
     needs["changeset-check"] = { result: "skipped" };

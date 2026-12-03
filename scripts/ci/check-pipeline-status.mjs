@@ -42,14 +42,16 @@ export function blockingNeeds(needs, event, releaseMode) {
     .filter(([, value]) => BLOCKING.has(value.result))
     .map(([name, value]) => `${name} (${value.result})`);
 
-  let required = [];
+  const required = [];
   if (event === "push") {
-    required = ["detect-changes", "lint", "test", "build", "auto-release"];
+    required.push("detect-changes", "lint", "test", "build", "dependency-audit", "auto-release");
   } else if (event === "workflow_dispatch") {
     if (releaseMode === "instant" || releaseMode === "changeset")
-      required = ["lint", "test", "build", `${releaseMode}-release`];
+      required.push("lint", "test", "build", "dependency-audit", `${releaseMode}-release`);
     else
       blocking.push("Invalid or missing manual release mode");
+  } else if (event === "pull_request") {
+    required.push("dependency-audit");
   }
 
   for (const name of required) {
