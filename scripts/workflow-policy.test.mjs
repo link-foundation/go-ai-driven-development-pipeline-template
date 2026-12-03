@@ -4,6 +4,7 @@ import { describe, test } from "node:test";
 
 const WORKFLOW_DIRECTORY = ".github/workflows";
 const RELEASE_WORKFLOW = `${WORKFLOW_DIRECTORY}/release.yml`;
+const AUDIT_WORKFLOW = `${WORKFLOW_DIRECTORY}/dependency-audit.yml`;
 
 function readWorkflow(path = RELEASE_WORKFLOW) {
   return readFileSync(path, "utf8").replaceAll("\r\n", "\n");
@@ -80,7 +81,14 @@ describe("release workflow policy", () => {
       const jobs = jobNames(source);
       assert.ok(jobs.length, `${path} has no jobs`);
       for (const name of jobs) {
-        const timeout = jobBlock(source, name).match(/^    timeout-minutes: ([1-9]\d*)$/m);
+        const job = jobBlock(source, name);
+        const reusable = job.match(/^    uses: \.\/(\.github\/workflows\/[^\s]+)$/m);
+        // A reusable workflow caller cannot set a timeout. Its jobs are checked separately.
+        if (reusable) {
+          assert.ok(workflowPaths().includes(reusable[1]), `${path}: ${name} must call a checked workflow`);
+          continue;
+        }
+        const timeout = job.match(/^    timeout-minutes: ([1-9]\d*)$/m);
         assert.ok(timeout, `${path}: ${name} needs an explicit job timeout`);
         assert.ok(Number(timeout[1]) < 360, `${path}: ${name} timeout is too long`);
       }
@@ -104,7 +112,7 @@ describe("release workflow policy", () => {
     const prerequisites = /needs\.lint\.result == 'success' && needs\.test\.result == 'success' && needs\.build\.result == 'success'/;
     for (const mode of ["auto", "instant", "changeset"]) {
       const job = jobBlock(workflow, `${mode}-release`);
-      assert.match(job, /^    needs: \[lint, test, build\]$/m);
+      assert.match(job, /^    needs: \[lint, test, build, dependency-audit\]$/m);
       const condition = job.match(/^    if: \|\n((?:^      .+\n)+)/m)?.[1] ?? "";
       assert.match(condition, /!cancelled\(\) &&/);
       assert.match(condition, prerequisites);
@@ -116,6 +124,47 @@ describe("release workflow policy", () => {
         assert.ok(job.indexOf("name: Require a release commit") < job.indexOf("name: Verify module availability"));
       }
     }
+  });
+
+  test("requires successful audit results for every release mode", () => {
+    const auditCondition = "needs.dependency-audit.result == 'success'";
+    for (const name of ["auto-release", "instant-release", "changeset-release"]) {
+      const job = jobBlock(workflow, name);
+      const condition = job.match(/^    if: \|\n((?:^      .+\n)+)/m)?.[1] ?? "";
+      const clauses = condition.trim().split(/\s*&&\s*/);
+      const otherClauses = {
+        "!cancelled()": true,
+        "github.event_name == 'push'": name === "auto-release",
+        "github.ref == 'refs/heads/main'": true,
+        "github.event_name == 'workflow_dispatch'": name !== "auto-release",
+        "inputs.release_mode == 'instant'": name === "instant-release",
+        "inputs.release_mode == 'changeset'": name === "changeset-release",
+        "needs.lint.result == 'success'": true,
+        "needs.test.result == 'success'": true,
+        "needs.build.result == 'success'": true,
+      };
+      for (const result of ["success", "failure", "skipped", "cancelled"]) {
+        const mocked = { ...otherClauses, [auditCondition]: result === "success" };
+        assert.ok(clauses.every((clause) => Object.hasOwn(mocked, clause)), `${name}: unexpected condition`);
+        assert.equal(clauses.every((clause) => mocked[clause]), result === "success", `${name}: audit ${result}`);
+      }
+    }
+  });
+
+  test("runs the same read-only Go audit on the event SHA and on a schedule", () => {
+    const caller = jobBlock(workflow, "dependency-audit");
+    const audit = readWorkflow(AUDIT_WORKFLOW);
+    assert.match(caller, /^    uses: \.\/\.github\/workflows\/dependency-audit\.yml$/m);
+    assert.doesNotMatch(caller, /needs:|if:|secrets:|continue-on-error:/);
+    for (const name of ["lint", "test", "build"])
+      assert.doesNotMatch(jobBlock(workflow, name), /dependency-audit/);
+    assert.match(audit, /^on:\n  workflow_call:\n(?:.*\n)*?  schedule:\n    - cron: '.+'$/m);
+    assert.match(audit, /^permissions:\n  contents: read$/m);
+    assert.doesNotMatch(audit, /: write|continue-on-error:/);
+    assert.match(audit, /ref: \$\{\{ github\.sha \}\}\n +persist-credentials: false/);
+    assert.match(audit, /GOFLAGS: -mod=readonly/);
+    assert.match(audit, /go install golang\.org\/x\/vuln\/cmd\/govulncheck@v\d+\.\d+\.\d+/);
+    assert.match(audit, /run: govulncheck \.\/\.\.\./);
   });
 
   test("grants write permission only to release writers", () => {
@@ -169,12 +218,17 @@ describe("release workflow policy", () => {
   });
   test("recovers a tagged release after its changesets have been consumed", () => {
     const job = jobBlock(workflow, "auto-release");
-    assert.match(job, /name: Check for missing release/);
+    const audit = readWorkflow(AUDIT_WORKFLOW);
+    assert.match(audit, /run: bun scripts\/check-release-needed\.mjs/);
+    assert.match(audit, /git switch --detach "\$tag_sha"\n +govulncheck \.\/\.\.\.\n +echo "tag_sha=\$tag_sha"/);
+    assert.match(job, /name: Verify audited recovery tag/);
     assert.match(
       job,
-      /if: steps\.check_changesets\.outputs\.has_changesets == 'false'/
+      /needs\.dependency-audit\.outputs\.recovery_sha != ''/
     );
-    assert.match(job, /run: bun scripts\/check-release-needed\.mjs/);
+    assert.match(job, /git rev-parse --verify "refs\/tags\/\$TAG\^\{commit\}"/);
+    assert.match(job, /if \[\[ "\$tag_sha" != "\$AUDITED_SHA" \]\]; then/);
+    assert.ok(job.indexOf("name: Verify audited recovery tag") < job.indexOf("name: Verify module availability"));
     for (const step of [
       "Verify module availability",
       "Create GitHub Release",
@@ -182,7 +236,7 @@ describe("release workflow policy", () => {
       const block = job
         .slice(job.indexOf(`name: ${step}`))
         .split(/\n      - name:/)[0];
-      assert.match(block, /steps\.recovery\.outputs\.release_needed == 'true'/);
+      assert.match(block, /steps\.recovery\.outcome == 'success'/);
       assert.doesNotMatch(block, /has_changesets/);
     }
   });
@@ -216,6 +270,15 @@ describe("release workflow policy", () => {
         source,
         /uses: actions\/(?:checkout|setup-go)@v[45]\b/
       );
+    }
+  });
+
+  test("disables shared Bun binary cache writes in all workflows", () => {
+    for (const path of workflowPaths()) {
+      const source = readWorkflow(path);
+      for (const [step] of source.matchAll(/uses: oven-sh\/setup-bun@[^\n]+\n(?:^ {8,}.*\n)*/gm)) {
+        assert.match(step, /^          no-cache: true$/m, `${path}: Bun setup can write the shared cache`);
+      }
     }
   });
 });
