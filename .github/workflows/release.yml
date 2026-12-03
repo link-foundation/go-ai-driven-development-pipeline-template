@@ -58,6 +58,7 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.4.5'
+          no-cache: true
 
       - name: Detect changes
         id: changes
@@ -90,6 +91,7 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.4.5'
+          no-cache: true
 
       - name: Check for changeset
         env:
@@ -133,6 +135,7 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.4.5'
+          no-cache: true
 
       - name: Check formatting
         run: |
@@ -264,6 +267,7 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.4.5'
+          no-cache: true
 
       - name: Check for changesets
         id: check_changesets
@@ -339,6 +343,7 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.4.5'
+          no-cache: true
 
       - name: Configure git
         run: |
@@ -396,6 +401,7 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.4.5'
+          no-cache: true
 
       - name: Check for changesets
         id: check_changesets
@@ -474,6 +480,7 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.4.5'
+          no-cache: true
 
       - name: Check pipeline status
         env:

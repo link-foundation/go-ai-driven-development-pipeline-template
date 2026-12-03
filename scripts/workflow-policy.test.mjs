@@ -218,6 +218,15 @@ describe("release workflow policy", () => {
       );
     }
   });
+  test("disables shared Bun binary cache writes in all workflows", () => {
+    for (const path of workflowPaths()) {
+      const source = readWorkflow(path);
+      for (const [step] of source.matchAll(/uses: oven-sh\/setup-bun@[^\n]+\n(?:^ {8,}.*\n)*/gm)) {
+        assert.match(step, /^          no-cache: true$/m, `${path}: Bun setup can write the shared cache`);
+      }
+    }
+  });
+
 });
 
 describe("infrastructure failure policy", () => {
