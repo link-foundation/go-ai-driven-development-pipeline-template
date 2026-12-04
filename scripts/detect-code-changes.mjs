@@ -34,7 +34,7 @@
  *   - mjs-changed: 'true' if any .mjs files changed (scripts)
  *   - docs-changed: 'true' if any .md files changed
  *   - workflow-changed: 'true' if any .github/workflows/ files changed
- *   - any-code-changed: 'true' if any code files changed (excludes docs, changesets, experiments, examples)
+ *   - any-code-changed: 'true' if any path outside the exclusions changed
  */
 
 import { appendFileSync } from "fs";
@@ -149,10 +149,7 @@ function detectChanges() {
   }
   console.log("");
 
-  // Check if any code files changed (.go, .mod, .sum, .mjs, .yml, .yaml, or workflow files)
-  const codePattern = /\.(go|mod|sum|mjs|yml|yaml)$|\.github\/workflows\//;
-  const codeChanged = codeChangedFiles.some((file) => codePattern.test(file));
-  setOutput("any-code-changed", codeChanged ? "true" : "false");
+  setOutput("any-code-changed", codeChangedFiles.length > 0 ? "true" : "false");
 
   console.log("\nChange detection completed.");
 }
