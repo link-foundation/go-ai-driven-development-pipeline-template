@@ -3,6 +3,11 @@
 All notable changes to this project will be documented in this file.
 
 
+## [0.2.3] - 2026-12-04
+
+Require a changeset for any modified path outside the existing exclusions, including Dockerfile, Makefile, shell scripts, and package.json.
+
+
 ## [0.2.2] - 2026-12-03
 
 Require Go dependency audits before releasing, scan weekly for newly reported vulnerabilities, and prevent parallel Bun setup steps from competing for the executable cache.
