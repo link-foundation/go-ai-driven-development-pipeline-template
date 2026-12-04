@@ -70,6 +70,32 @@ function repository(t) {
 const detect = "detect-code-changes";
 const validChangeset = "---\n'go-ai-driven-development-pipeline-template': patch\n---\n\nTest change\n";
 
+for (const [file, expected] of [
+  ["Dockerfile", true],
+  ["Makefile", true],
+  ["scripts/build.sh", true],
+  ["package.json", true],
+  ["pkg/README.md", false],
+  [".changeset/config.json", false],
+  ["docs/tool.go", false],
+  ["experiments/tool.mjs", false],
+  ["examples/tool.go", false],
+]) {
+  test(`reports any-code-changed=${expected} for a PR changing only ${file}`, (t) => {
+    const repo = repository(t);
+    const base = repo.commit("README.md");
+    const head = repo.commit(file);
+
+    const result = repo.run(detect, {
+      GITHUB_EVENT_NAME: "pull_request",
+      GITHUB_BASE_SHA: base,
+      GITHUB_HEAD_SHA: head,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.outputs, new RegExp(`^any-code-changed=${expected}$`, "m"));
+  });
+}
+
 test("uses the tree of a genuine initial commit", (t) => {
   const repo = repository(t);
   repo.commit("pkg/sample.go");
