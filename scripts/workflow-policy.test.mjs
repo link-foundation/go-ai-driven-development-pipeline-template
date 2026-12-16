@@ -273,12 +273,36 @@ describe("release workflow policy", () => {
     }
   });
 
-  test("disables shared Bun binary cache writes in all workflows", () => {
+  test("all Bun installs retry once with identical uncached inputs", () => {
+    let count = 0;
     for (const path of workflowPaths()) {
       const source = readWorkflow(path);
-      for (const [step] of source.matchAll(/uses: oven-sh\/setup-bun@[^\n]+\n(?:^ {8,}.*\n)*/gm)) {
-        assert.match(step, /^          no-cache: true$/m, `${path}: Bun setup can write the shared cache`);
+      assert.ok(!source.includes("oven-sh/setup-bun"));
+      for (const [step] of source.matchAll(/uses: [.]+\/\.github\/actions\/setup-bun-verified\n(?:^ {8,}.*\n)*/gm)) {
+        count++;
+        assert.match(step, /^          no-cache: true$/m);
+        assert.match(step, /^          bun-version: '1.4.5'$/m);
       }
+    }
+    assert.equal(count, 10);
+    const action = Bun.YAML.parse(readWorkflow(".github/actions/setup-bun-verified/action.yml"));
+    const [first, delay, retry, verify] = action.runs.steps;
+    assert.equal(first["continue-on-error"], true);
+    assert.ok(!retry["continue-on-error"]);
+    assert.equal(first.uses, retry.uses);
+    assert.deepEqual(first.with, retry.with);
+    assert.equal(delay.run, "sleep 5");
+    assert.equal(delay.if, "steps.first.outputs.bun-path == ''");
+    assert.equal(retry.if, delay.if);
+    for (const [path, version, status] of [
+      ["", Bun.version, 1],
+      [process.execPath, "0.0.0", 1],
+      [process.execPath, Bun.version, 0],
+    ]) {
+      const result = Bun.spawnSync(["bash", "-c", verify.run], {
+        env: { ...process.env, BUN_PATH: path, EXPECTED: version },
+      });
+      assert.equal(result.exitCode, status);
     }
   });
 });

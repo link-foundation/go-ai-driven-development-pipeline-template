@@ -254,6 +254,10 @@ async function main() {
       path: `${directory}/${file}`,
       source: readFileSync(`${directory}/${file}`, "utf8"),
     }));
+  const path = ".github/actions/setup-bun-verified/action.yml";
+  // Tool versions are pinned by callers. Include both upstream action pins.
+  const source = readFileSync(path, "utf8").replace(/^ *bun-version: .*$/gm, "");
+  workflows.push({ path, source });
   const dependencies = findDependencies(workflows);
   const errors = await checkDependencies(dependencies);
   process.exitCode = report(errors, {
