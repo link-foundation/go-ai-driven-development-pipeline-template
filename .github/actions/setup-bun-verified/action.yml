@@ -1,0 +1,43 @@
+name: Set up verified Bun
+description: Retry an incomplete installation once and verify the executable.
+inputs:
+  bun-version:
+    description: Exact Bun version
+    required: true
+  no-cache:
+    description: Disable the shared binary cache
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: first
+      continue-on-error: true
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: ${{ inputs.bun-version }}
+        no-cache: ${{ inputs.no-cache }}
+    - if: steps.first.outputs.bun-path == ''
+      shell: bash
+      run: sleep 5
+    - id: retry
+      if: steps.first.outputs.bun-path == ''
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: ${{ inputs.bun-version }}
+        no-cache: ${{ inputs.no-cache }}
+    - name: Verify installed Bun
+      shell: bash
+      env:
+        BUN_PATH: ${{ steps.first.outputs.bun-path || steps.retry.outputs.bun-path }}
+        EXPECTED: ${{ inputs.bun-version }}
+      run: |
+        set -euo pipefail
+        if [[ ! -x "$BUN_PATH" || ! "$BUN_PATH" -ef "$(command -v bun)" ]]; then
+          echo "::error::Setup did not provide an executable Bun on PATH"
+          exit 1
+        fi
+        actual=$("$BUN_PATH" --version)
+        if [[ "$actual" != "$EXPECTED" ]]; then
+          echo "::error::Expected Bun $EXPECTED, got $actual"
+          exit 1
+        fi

@@ -32,6 +32,7 @@ import {
 } from "fs";
 import { join } from "path";
 import { execSync } from "child_process";
+import { testVersionCommit } from "./verify-version-commit.mjs";
 import { git } from "./git-comparison.mjs";
 import { printUntrusted } from "./github-actions-log.mjs";
 
@@ -243,6 +244,7 @@ function main() {
   }
 
   try {
+    const parent = process.env.GITHUB_SHA || git("rev-parse", "HEAD").trim();
     // Configure git for CI
     if (process.env.CI) {
       run('git config user.name "github-actions[bot]"');
@@ -315,15 +317,18 @@ function main() {
       if (error.status !== 1) throw error;
     }
     run(`git commit -m "chore: release v${newVersion}"`);
-    setOutput("version_committed", "true");
+
 
     // Create tag
     const tag = `v${newVersion}`;
     run(`git tag -a "${tag}" -m "Release ${tag}"`);
 
-    // Push changes and tags
-    run("git push");
-    run("git push --tags");
+    const sha = testVersionCommit(parent, newVersion, tag, mode);
+    const branch = git("symbolic-ref", "HEAD").trim();
+    git("push", "--atomic", "origin", `${sha}:${branch}`, `refs/tags/${tag}`);
+    setOutput("parent_sha", parent);
+    setOutput("release_sha", sha);
+    setOutput("version_committed", "true");
 
     console.log(`\nSuccessfully released version ${newVersion}`);
 

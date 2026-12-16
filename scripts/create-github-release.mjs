@@ -57,6 +57,8 @@ export function extractReleaseNotes(
   return null;
 }
 
+import { stableRelease, releaseFields } from "./check-release-needed.mjs";
+
 export function createRelease(version, notes, repository, run = execFileSync) {
   if (!/^\d+\.\d+\.\d+$/.test(version))
     throw new Error("Invalid release version");
@@ -88,12 +90,12 @@ export function createRelease(version, notes, repository, run = execFileSync) {
     });
     console.log(`Created release: ${tag}`);
   } catch (error) {
-    // Check if release already exists
-    if (error.stderr?.includes("already exists")) {
-      console.log(`Release ${tag} already exists, skipping.`);
-    } else {
-      throw error;
-    }
+    if (!error.stderr?.includes("already exists")) throw error;
+  }
+  const view = ["release", "view", tag, "--json", releaseFields];
+  if (repository) view.push("--repo", repository);
+  if (!stableRelease(run("gh", view, { encoding: "utf8" }), tag)) {
+    throw new Error(`Publish ${tag} as a stable public GitHub release, then rerun the pipeline for ${tag} without a version bump.`);
   }
 }
 

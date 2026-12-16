@@ -69,7 +69,7 @@ async function main() {
       `Verified ${modulePath}@${tag} after ${result.attempts} attempt(s)`
     );
   } catch (error) {
-    console.error("::error::The tagged Go module is not available to consumers");
+    console.error(`::error::Check the public tag ${tag} and module path, then rerun verification with bun scripts/verify-module-availability.mjs --tag ${tag} and retry recovery without bumping the version.`);
     printUntrusted(error.message, { stream: process.stderr });
     process.exit(1);
   }

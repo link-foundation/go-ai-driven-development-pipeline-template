@@ -218,7 +218,7 @@ test("stops versioning before commit, tagging or pushing if the staged diff fail
   repo.write("bin/git", `#!/bin/sh
 echo "$1" >> git-invocations
 case "$1" in
-  add|config) exit 0 ;;
+  add|config|rev-parse) exit 0 ;;
   diff) echo "fatal: comparison failed" >&2; exit 128 ;;
   *) exit 1 ;;
 esac
@@ -231,4 +231,40 @@ esac
   assert.match(result.stderr, /fatal: comparison failed/);
   assert.doesNotMatch(readFileSync(join(repo.cwd, "git-invocations"), "utf8"), /commit|tag|push/);
   assert.equal(result.outputs, "");
+});
+
+test("the producer tests the generated checkout before publishing either ref", (t) => {
+  const repo = repository(t);
+  const remote = repository(t);
+  remote.git("config", "receive.denyCurrentBranch", "ignore");
+  repo.git("remote", "add", "origin", remote.cwd);
+  repo.write("bin/go", `#!/bin/sh
+set -eu
+test "$*" = "test -race ./..."
+test "$(git rev-parse HEAD)" = "$(git rev-parse 'v1.0.1^{commit}')"
+grep -q 'Version = "1.0.1"' pkg/mypackage/mypackage.go
+test -z "$(git ls-remote origin)"
+echo "tested generated version"
+exit "$TEST_STATUS"
+`);
+  chmodSync(join(repo.cwd, "bin/go"), 0o755);
+  repo.git("add", "bin");
+  const parent = repo.commit("pkg/mypackage/mypackage.go", 'package mypackage\nconst Version = "1.0.0"\n');
+  const release = (status) => repo.run("version-and-commit", {
+    GITHUB_SHA: parent,
+    TEST_STATUS: status,
+    PATH: `${join(repo.cwd, "bin")}:${process.env.PATH}`,
+  }, ["--mode", "instant", "--bump-type", "patch"]);
+  const failed = release("1");
+  assert.match(failed.stdout, /tested generated version/, failed.stderr);
+  assert.equal(failed.status, 1);
+  assert.equal(repo.git("ls-remote", "origin"), "");
+  repo.git("reset", "--hard", parent);
+  repo.git("tag", "-d", "v1.0.1");
+  const result = release("0");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /tested generated version/);
+  assert.equal(remote.git("rev-parse", "v1.0.1^{commit}"), remote.git("rev-parse", "main"));
+  assert.ok(result.outputs.includes(`parent_sha=${parent}`));
+  assert.ok(result.outputs.includes(`release_sha=${remote.git("rev-parse", "main")}`));
 });
