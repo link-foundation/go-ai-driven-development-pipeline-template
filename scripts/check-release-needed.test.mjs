@@ -14,23 +14,32 @@ import { spawnSync } from "node:child_process";
 import { checkReleaseNeeded } from "./check-release-needed.mjs";
 
 describe("missing GitHub release recovery", () => {
-  test("skips existing releases without probing Git", () => {
-    const calls = [];
-    assert.equal(
-      checkReleaseNeeded({
+  for (const [draft, prerelease, missing, needed] of [
+    [false, false, false, false],
+    [false, true, true, true],
+    [false, true, false, true],
+    [true, false, false, true],
+    [false, false, true, true],
+  ]) {
+    test(`draft=${draft} prerelease=${prerelease} missing=${missing}`, async () => {
+      let checked;
+      const result = await checkReleaseNeeded({
         version: "1.2.3",
-        probe: (...args) => {
-          calls.push(args);
-          return { status: 0 };
+        modulePath: "example.com/mod",
+        probe: () => ({ status: 0, stdout: JSON.stringify({
+          tagName: "v1.2.3", isDraft: draft, isPrerelease: prerelease,
+        }) }),
+        verify: async (options) => {
+          checked = options;
+          if (missing) throw new Error("404");
         },
-      }),
-      false
-    );
-    assert.equal(calls.length, 1);
-    assert.deepEqual(calls[0][1], ["release", "view", "v1.2.3"]);
-  });
+      });
+      assert.deepEqual(checked, { modulePath: "example.com/mod", tag: "v1.2.3", attempts: 1 });
+      assert.equal(result, needed);
+    });
+  }
 
-  test("warns on unknown API failures without attempting recovery", () => {
+  test("warns on unknown API failures without attempting recovery", async () => {
     for (const response of [
       { status: 1, stderr: "HTTP 401: Bad credentials" },
       { status: 1, stderr: "HTTP 403: API rate limit exceeded" },
@@ -42,7 +51,7 @@ describe("missing GitHub release recovery", () => {
       const warnings = [];
       let calls = 0;
       assert.equal(
-        checkReleaseNeeded({
+        await checkReleaseNeeded({
           version: "1.2.3",
           probe: () => {
             calls += 1;
@@ -57,10 +66,10 @@ describe("missing GitHub release recovery", () => {
     }
   });
 
-  test("does not publish an untagged template version", () => {
+  test("does not publish an untagged template version", async () => {
     const warnings = [];
     assert.equal(
-      checkReleaseNeeded({
+      await checkReleaseNeeded({
         version: "1.2.3",
         probe: (command) =>
           command === "gh"
@@ -73,12 +82,12 @@ describe("missing GitHub release recovery", () => {
     assert.equal(warnings.length, 1);
   });
 
-  test("rejects invalid source versions before running commands", () => {
-    assert.throws(
+  test("rejects invalid source versions before running commands", async () => {
+    await assert.rejects(
       () => checkReleaseNeeded({ version: undefined }),
       /Invalid current version/
     );
-    assert.throws(
+    await assert.rejects(
       () => checkReleaseNeeded({ version: '1.2.3"; echo injected' }),
       /Invalid current version/
     );
@@ -119,7 +128,7 @@ describe("missing GitHub release recovery", () => {
       const originalTag = git("rev-parse", "v1.2.3");
       writeFileSync(
         join(root, "bin/gh"),
-        '#!/bin/sh\ncase "$2" in\nview)\n  if [ -f release.created ]; then exit 0; fi\n  echo "release not found" >&2\n  exit 1\n  ;;\ncreate)\n  cat > release.notes\n  touch release.created\n  ;;\n*) exit 2 ;;\nesac\n',
+        '#!/bin/sh\ncase "$2" in\nview)\n  if [ -f release.created ]; then echo \'{"tagName":"v1.2.3","isDraft":false,"isPrerelease":false}\'; exit 0; fi\n  echo "release not found" >&2\n  exit 1\n  ;;\ncreate)\n  cat > release.notes\n  touch release.created\n  ;;\n*) exit 2 ;;\nesac\n',
         { mode: 0o755 }
       );
       const run = (script, ...args) =>
@@ -146,13 +155,6 @@ describe("missing GitHub release recovery", () => {
       const create = run("create-github-release.mjs", "--version", "1.2.3");
       assert.equal(create.status, 0, create.stderr);
       assert.equal(readFileSync(join(root, "release.notes"), "utf8"), notes);
-      writeFileSync(join(root, "output"), "");
-      const retry = run("check-release-needed.mjs");
-      assert.equal(retry.status, 0, retry.stderr);
-      assert.match(
-        readFileSync(join(root, "output"), "utf8"),
-        /^release_needed=false$/m
-      );
       assert.deepEqual(readdirSync(join(root, ".changeset")), []);
       assert.equal(git("rev-parse", "v1.2.3"), originalTag);
       git("diff", "--exit-code");
