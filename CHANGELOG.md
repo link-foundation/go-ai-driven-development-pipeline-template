@@ -3,6 +3,11 @@
 All notable changes to this project will be documented in this file.
 
 
+## [0.2.4] - 2026-12-16
+
+Verify both release destinations, retry incomplete Bun installations, and test generated version commits before pushing.
+
+
 ## [0.2.3] - 2026-12-04
 
 Require a changeset for any modified path outside the existing exclusions, including Dockerfile, Makefile, shell scripts, and package.json.
