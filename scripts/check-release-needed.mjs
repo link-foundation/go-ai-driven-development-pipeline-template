@@ -2,10 +2,8 @@
 
 // Recover a release interrupted after its changesets and tag were committed.
 import { appendFileSync, readFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { printUntrusted } from "./github-actions-log.mjs";
-
-import { execFileSync } from "node:child_process";
 import { verifyModuleAvailability } from "./verify-module-availability.mjs";
 
 export function stableRelease(json, tag) {
@@ -25,14 +23,18 @@ export async function checkReleaseNeeded({
   if (!/^\d+\.\d+\.\d+$/.test(version))
     throw new Error("Invalid current version");
   const tag = `v${version}`;
-  const release = probe("gh", ["release", "view", tag, "--json", releaseFields], { encoding: "utf8" });
-
+  const release = probe(
+    "gh",
+    ["release", "view", tag, "--json", releaseFields],
+    { encoding: "utf8" }
+  );
 
   // Only gh's explicit not-found response is evidence of a missing release.
   // Authentication, API and transport failures must never trigger publishing.
   if (
-    release.status !== 0 && (release.status !== 1 ||
-    !/^release not found\s*$/i.test((release.stderr || "").trim()))
+    release.status !== 0 &&
+    (release.status !== 1 ||
+      !/^release not found\s*$/i.test((release.stderr || "").trim()))
   ) {
     warn(
       "::warning::Could not determine whether the current GitHub release exists; skipping recovery"

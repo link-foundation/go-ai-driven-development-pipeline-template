@@ -250,9 +250,15 @@ Releases are automated through GitHub Actions using the changeset workflow:
 
 If the release was interrupted after the tag was pushed, a later push to main
 with no changesets recovers the current release without a version bump. Recovery
-requires an existing tag and an explicit `release not found` response from `gh`;
-other lookup errors warn and skip recovery. Go proxy verification still runs
-before creating the release.
+requires an existing tag. A missing page, a draft or prerelease, or an exact
+version missing from the Go proxy triggers the tagged audit and proxy wait.
+Only an explicit `release not found` indicates a missing page. Other lookup
+errors warn and skip publication. If the page remains staged, publish it as
+stable and rerun recovery for the same tag.
+
+The producer tests each generated version commit with `go test -race ./...`
+before pushing. Check its release log for the parent and generated commit IDs.
+The repository token push does not start another pipeline.
 
 Automatic and manual releases require a successful Go dependency audit of the
 pipeline commit. Recovery also audits the existing release tag before publishing
@@ -260,7 +266,7 @@ it. The same read-only audit runs weekly to catch newly reported vulnerabilities
 even when the source has stayed the same. Lint, test, and build jobs can still
 report their results when the audit fails.
 
-CI tests with Go 1.27.4 while `go.mod` retains the Go 1.21 consumer minimum.
+CI tests with Go 1.27.5 while `go.mod` retains the Go 1.21 consumer minimum.
 Runner images and CI dependencies are pinned. Workflow checks validate their
 freshness and immutable references on relevant changes and weekly; update both
 the reference and its version comment when upgrading an action or container.

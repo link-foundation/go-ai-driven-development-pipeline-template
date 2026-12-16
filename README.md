@@ -158,7 +158,7 @@ All release modes check the generated commit's parent, changed files, version,
 changelog and tag, then run Go race tests before pushing the commit and tag
 atomically. The producer logs both SHAs because token pushes do not trigger CI.
 
-CI uses `ubuntu-24.04`, `macos-15`, and `windows-2025`, with Go 1.27.4 and
+CI uses `ubuntu-24.04`, `macos-15`, and `windows-2025`, with Go 1.27.5 and
 Bun 1.4.5. The module's Go 1.21 minimum remains compatible with existing consumers.
 Workflow checks reject runner aliases and check action SHAs, container digests,
 and tool versions against current stable releases on workflow changes and every
