@@ -147,11 +147,16 @@ Two release modes:
    - `changeset` - Process existing changesets
 
 If a release fails after its version commit and tag are pushed, the next push
-to `main` with no changesets retries the current version. It checks for a missing
-GitHub release, verifies the tagged module on the Go proxy, and creates the
-release using the existing changelog entry without bumping the version. Existing
-releases are skipped; authentication or network errors emit a warning and skip
-recovery. A version without a tag is also skipped.
+to `main` with no changesets retries the current version. Recovery requires both a stable
+public GitHub release and the exact tagged version on proxy.golang.org.
+The pipeline audits incomplete tags, waits for proxy propagation and creates
+missing pages from the changelog. Publish drafts or prereleases manually as
+stable releases and retry with the same tag. Unknown GitHub lookup errors
+produce a warning and skip publication. Untagged versions are skipped.
+
+All release modes check the generated commit's parent, changed files, version,
+changelog and tag, then run Go race tests before pushing the commit and tag
+atomically. The producer logs both SHAs because token pushes do not trigger CI.
 
 CI uses `ubuntu-24.04`, `macos-15`, and `windows-2025`, with Go 1.27.4 and
 Bun 1.4.5. The module's Go 1.21 minimum remains compatible with existing consumers.
